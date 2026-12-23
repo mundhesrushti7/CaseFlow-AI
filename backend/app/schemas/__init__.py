@@ -19,6 +19,8 @@ from app.schemas.document import (
     DocumentResponse,
     DocumentTextResponse,
     ExtractedField,
+    MedicineItem,
+    TestResultItem,
 )
 from app.schemas.policy import PolicyCreate, PolicyResponse, PolicyUpdate
 
@@ -42,8 +44,10 @@ __all__ = [
     "DocumentResponse",
     "DocumentTextResponse",
     "ExtractedField",
+    "MedicineItem",
     "Page",
     "PolicyCreate",
     "PolicyResponse",
     "PolicyUpdate",
+    "TestResultItem",
 ]

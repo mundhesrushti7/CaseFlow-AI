@@ -16,10 +16,12 @@ from app.schemas import (
     DocumentResponse,
     DocumentTextResponse,
     ExtractedField,
+    MedicineItem,
     Page,
+    TestResultItem,
 )
 from app.services import document_service
-from app.services.documents.field_extraction import FIELD_NAMES
+from app.services.documents.field_extraction import FIELD_NAMES, TEST_RESULTS_KEY
 
 router = APIRouter(tags=["documents"])
 
@@ -68,6 +70,11 @@ def _to_extraction_response(document: Document) -> DocumentExtractionResponse:
         document_type=document.document_type,
         classification=classification,
         fields=fields,
+        medicines=[MedicineItem(**item) for item in (document.extracted_medicines or [])],
+        test_results=[
+            TestResultItem(**item)
+            for item in (raw_fields.get(TEST_RESULTS_KEY) or [])
+        ],
         found_fields=[name for name, value in fields.items() if value is not None],
         missing_fields=[name for name, value in fields.items() if value is None],
         processed_at=document.processed_at,
@@ -160,3 +167,20 @@ async def download_document(
         media_type=document.file_type,
         filename=document.file_name,
     )
+
+
+@router.delete(
+    "/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_document(
+    document_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Soft-delete (archive) a document.
+
+    The database row and the stored file are retained; only the deleted flags
+    are set, so nothing is physically removed. Deleting an already-archived
+    document is a safe no-op.
+    """
+    await document_service.delete_document(session, document_id)

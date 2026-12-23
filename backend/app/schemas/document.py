@@ -56,6 +56,34 @@ class ExtractedField(BaseModel):
     page: int | None = None
 
 
+class MedicineItem(BaseModel):
+    """One prescribed medicine row.
+
+    Only explicitly present values are populated; a missing dosage, frequency
+    or duration stays ``None`` rather than being invented.
+    """
+
+    medicine_name: str
+    dosage: str | None = None
+    frequency: str | None = None
+    duration: str | None = None
+    page: int | None = None
+
+
+class TestResultItem(BaseModel):
+    """One diagnostic test-result row.
+
+    Only explicitly present values are populated; a missing result, unit or
+    reference range stays ``None``. No normality/abnormality judgement is made.
+    """
+
+    test_name: str
+    result: str | None = None
+    unit: str | None = None
+    reference_range: str | None = None
+    page: int | None = None
+
+
 class ClassificationResult(BaseModel):
     """Classification outcome for a document."""
 
@@ -74,6 +102,8 @@ class DocumentExtractionResponse(BaseModel):
     document_type: str
     classification: ClassificationResult | None
     fields: dict[str, ExtractedField | None]
+    medicines: list[MedicineItem] = Field(default_factory=list)
+    test_results: list[TestResultItem] = Field(default_factory=list)
     found_fields: list[str]
     missing_fields: list[str]
     processed_at: datetime | None
@@ -86,4 +116,6 @@ __all__ = [
     "DocumentResponse",
     "DocumentTextResponse",
     "ExtractedField",
+    "MedicineItem",
+    "TestResultItem",
 ]

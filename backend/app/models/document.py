@@ -69,8 +69,13 @@ class Document(UUIDPrimaryKeyMixin, Base):
     extracted_text: Mapped[str | None] = mapped_column(Text)
     # Page-wise extracted text: ``[{"page": 1, "text": "..."}]``.
     extracted_pages: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
-    # Structured field extraction result.
+    # Structured field extraction result. Keyed by field name; the nested
+    # diagnostic test-result collection is stored under the reserved
+    # "test_results" key so no dedicated column is required.
     extracted_fields: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Prescription medicine rows: ``[{"medicine_name": ..., "dosage": ...}]``.
+    # Present only when the document is a prescription with a medicines table.
+    extracted_medicines: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # Classification confidence (0.0 - 1.0).
     classification_confidence: Mapped[float | None] = mapped_column(Float)
     # Classification details: matched keywords and explanation.
@@ -80,6 +85,14 @@ class Document(UUIDPrimaryKeyMixin, Base):
     # Human-readable error retained when processing fails.
     processing_error: Mapped[str | None] = mapped_column(Text)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # --- Soft deletion -----------------------------------------------------
+    # Archived documents are hidden from normal access but their row and stored
+    # file are kept intact for audit purposes and potential recovery.
+    is_deleted: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     claim: Mapped[Claim] = relationship(back_populates="documents")
 

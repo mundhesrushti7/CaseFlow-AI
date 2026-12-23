@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import ConflictError, NotFoundError, PayloadTooLargeError
+from app.db.base import utcnow
 from app.models import Document, DocumentProcessingStatus
 from app.models.enums import DocumentType
 from app.services import claim_service
@@ -53,11 +54,15 @@ async def _read_upload_bounded(upload: UploadFile) -> bytes:
 
 
 async def get_document(
-    session: AsyncSession, document_id: uuid.UUID
+    session: AsyncSession, document_id: uuid.UUID, *, include_deleted: bool = False
 ) -> Document:
-    """Return a document by id or raise :class:`NotFoundError`."""
+    """Return a document by id or raise :class:`NotFoundError`.
+
+    Soft-deleted documents are hidden by default; pass ``include_deleted=True``
+    to retrieve an archived document (e.g. for recovery).
+    """
     document = await session.get(Document, document_id)
-    if document is None:
+    if document is None or (document.is_deleted and not include_deleted):
         raise NotFoundError(f"Document {document_id} not found.")
     return document
 
@@ -65,13 +70,14 @@ async def get_document(
 async def get_claim_document(
     session: AsyncSession, claim_id: uuid.UUID, document_id: uuid.UUID
 ) -> Document:
-    """Return a document only if it belongs to ``claim_id``.
+    """Return a document only if it belongs to ``claim_id`` and is not deleted.
 
-    Raises :class:`NotFoundError` when the document is missing or belongs to a
-    different claim (so a document cannot be read through the wrong claim).
+    Raises :class:`NotFoundError` when the document is missing, belongs to a
+    different claim, or has been soft-deleted (so a document cannot be read
+    through the wrong claim).
     """
     document = await session.get(Document, document_id)
-    if document is None or document.claim_id != claim_id:
+    if document is None or document.claim_id != claim_id or document.is_deleted:
         raise NotFoundError(
             f"Document {document_id} not found for claim {claim_id}."
         )
@@ -81,16 +87,18 @@ async def get_claim_document(
 async def list_documents(
     session: AsyncSession, claim_id: uuid.UUID, *, limit: int, offset: int
 ) -> tuple[list[Document], int]:
-    """Return a page of documents for a claim (validating the claim first)."""
+    """Return a page of *active* documents for a claim (validating the claim).
+
+    Soft-deleted documents are excluded from normal listing.
+    """
     await claim_service.get_claim(session, claim_id, include_deleted=True)
+    filters = [Document.claim_id == claim_id, Document.is_deleted.is_(False)]
     total = await session.scalar(
-        select(func.count())
-        .select_from(Document)
-        .where(Document.claim_id == claim_id)
+        select(func.count()).select_from(Document).where(*filters)
     )
     result = await session.scalars(
         select(Document)
-        .where(Document.claim_id == claim_id)
+        .where(*filters)
         .order_by(Document.uploaded_at.desc())
         .limit(limit)
         .offset(offset)
@@ -154,6 +162,23 @@ async def reprocess_document(
     await processor.process_document(session, document)
     await session.refresh(document)
     return document
+
+
+async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> None:
+    """Soft-delete (archive) a document.
+
+    The row and its stored file are kept so the record remains available for
+    audit and potential recovery - only the ``is_deleted``/``deleted_at`` flags
+    change. Deleting an already-archived document is a safe no-op.
+    """
+    document = await session.get(Document, document_id)
+    if document is None:
+        raise NotFoundError(f"Document {document_id} not found.")
+    if document.is_deleted:
+        return
+    document.is_deleted = True
+    document.deleted_at = utcnow()
+    await session.commit()
 
 
 def get_download_path(document: Document) -> Path:

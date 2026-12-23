@@ -106,6 +106,29 @@ h1 {
   text-decoration: underline;
 }
 
+.doc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.doc-delete {
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  padding: 0.15rem 0.5rem;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.doc-delete:hover {
+  background: #fef2f2;
+}
+
 .doc-meta,
 .missing {
   font-size: 0.8rem;
@@ -184,6 +207,15 @@ code {
 
   .notice {
     color: #86efac;
+  }
+
+  .doc-delete {
+    border-color: #7f1d1d;
+    color: #fca5a5;
+  }
+
+  .doc-delete:hover {
+    background: #450a0a;
   }
 
   .error {

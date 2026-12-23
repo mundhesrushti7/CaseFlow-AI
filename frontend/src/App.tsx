@@ -220,6 +220,37 @@ function App() {
     }
   }
 
+  async function handleDelete(document: DocumentSummary) {
+    const confirmed = window.confirm(
+      `Delete "${document.file_name}"? The document will be archived and hidden from the list.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/documents/${document.id}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        throw new Error(`Delete failed (${response.status})`);
+      }
+      if (activeDocument?.id === document.id) {
+        setActiveDocument(null);
+        setExtraction(null);
+        setText(null);
+      }
+      setNotice(`Deleted: ${document.file_name}`);
+      if (selectedClaim) {
+        await loadDocuments(selectedClaim);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed.");
+    }
+  }
+
   return (
     <main className="app">
       <header>
@@ -268,13 +299,22 @@ function App() {
           <ul className="doc-list">
             {documents.map((document) => (
               <li key={document.id}>
-                <button
-                  type="button"
-                  className="doc-link"
-                  onClick={() => void openDocument(document)}
-                >
-                  {document.file_name}
-                </button>
+                <div className="doc-row">
+                  <button
+                    type="button"
+                    className="doc-link"
+                    onClick={() => void openDocument(document)}
+                  >
+                    {document.file_name}
+                  </button>
+                  <button
+                    type="button"
+                    className="doc-delete"
+                    onClick={() => void handleDelete(document)}
+                  >
+                    Delete
+                  </button>
+                </div>
                 <span className="doc-meta">
                   {document.document_type} · {document.processing_status} ·{" "}
                   {readableSize(document.file_size)}

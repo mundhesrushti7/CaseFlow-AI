@@ -22,7 +22,12 @@ from app.db.base import utcnow
 from app.models import Document, DocumentProcessingStatus
 from app.services.documents.classification import classify
 from app.services.documents.exceptions import DocumentProcessingError, TextExtractionError
-from app.services.documents.field_extraction import extract_fields
+from app.services.documents.field_extraction import (
+    TEST_RESULTS_KEY,
+    extract_fields,
+    extract_medicines,
+    extract_test_results,
+)
 from app.services.documents.image_ocr import ocr_image
 from app.services.documents.pdf_extractor import PageText, extract_pdf_text
 from app.services.documents.pdf_ocr import ocr_pdf_pages
@@ -126,6 +131,12 @@ async def process_document(session: AsyncSession, document: Document) -> None:
         located_fields = extract_fields(
             (page.page, page.text) for page in outcome.pages
         )
+        medicines = extract_medicines(
+            (page.page, page.text) for page in outcome.pages
+        )
+        test_results = extract_test_results(
+            (page.page, page.text) for page in outcome.pages
+        )
 
         document.extracted_text = outcome.full_text
         document.extracted_pages = [
@@ -138,10 +149,16 @@ async def process_document(session: AsyncSession, document: Document) -> None:
             "matched_keywords": classification.matched_keywords,
             "explanation": classification.explanation,
         }
+        # The flat field map plus the nested test-result collection, stored in
+        # the one existing JSON column (no schema change is required).
         document.extracted_fields = {
             name: ({"value": found.value, "page": found.page} if found else None)
             for name, found in located_fields.items()
         }
+        document.extracted_fields[TEST_RESULTS_KEY] = [
+            item.as_dict() for item in test_results
+        ]
+        document.extracted_medicines = [item.as_dict() for item in medicines]
         document.processing_status = DocumentProcessingStatus.COMPLETED
         document.processed_at = utcnow()
     except DocumentProcessingError as exc:

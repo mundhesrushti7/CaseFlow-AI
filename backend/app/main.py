@@ -7,6 +7,7 @@ from app import models  # noqa: F401  (registers ORM models on Base.metadata)
 from app.api.errors import register_exception_handlers
 from app.api.router import api_router
 from app.core.config import settings
+from app.services.llm import factory as llm_factory
 
 
 def create_app() -> FastAPI:
@@ -36,6 +37,10 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(api_router)
+
+    # Validate optional LLM configuration at startup. Problems are logged as
+    # warnings only: an unconfigured optional provider must never stop the app.
+    llm_factory.validate_configuration()
     return app
 
 
