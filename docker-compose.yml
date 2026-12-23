@@ -1,0 +1,26 @@
+# CaseFlow AI - local development infrastructure.
+# Currently only PostgreSQL is defined. Backend/frontend run natively via
+# uvicorn / vite for a fast development loop (see README.md).
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: caseflow_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-caseflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-caseflow}
+      POSTGRES_DB: ${POSTGRES_DB:-caseflow}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready confirms the server is accepting connections.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-caseflow} -d ${POSTGRES_DB:-caseflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
