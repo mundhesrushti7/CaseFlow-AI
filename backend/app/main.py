@@ -3,6 +3,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import models  # noqa: F401  (registers ORM models on Base.metadata)
+from app.api.errors import register_exception_handlers
 from app.api.router import api_router
 from app.core.config import settings
 
@@ -32,6 +34,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    register_exception_handlers(app)
     app.include_router(api_router)
     return app
 

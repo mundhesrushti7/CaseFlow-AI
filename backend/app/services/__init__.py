@@ -1,4 +1,5 @@
-"""Business logic services (document processing, RAG, ...).
+"""Business logic services.
 
-Reserved for later levels.
+Currently contains CRUD services for customers, policies and claims.
+Document processing, RAG and AI agents will be added in later levels.
 """
