@@ -12,7 +12,14 @@ from app.schemas.claim_snapshot import ClaimSnapshotResponse
 from app.schemas.common import Page
 from app.schemas.cost_record import CostRecordResponse
 from app.schemas.customer import CustomerCreate, CustomerResponse, CustomerUpdate
-from app.schemas.document import DocumentResponse
+from app.schemas.document import (
+    ClassificationResult,
+    DocumentExtractionResponse,
+    DocumentPage,
+    DocumentResponse,
+    DocumentTextResponse,
+    ExtractedField,
+)
 from app.schemas.policy import PolicyCreate, PolicyResponse, PolicyUpdate
 
 __all__ = [
@@ -25,11 +32,16 @@ __all__ = [
     "ClaimResponse",
     "ClaimSnapshotResponse",
     "ClaimUpdate",
+    "ClassificationResult",
     "CostRecordResponse",
     "CustomerCreate",
     "CustomerResponse",
     "CustomerUpdate",
+    "DocumentExtractionResponse",
+    "DocumentPage",
     "DocumentResponse",
+    "DocumentTextResponse",
+    "ExtractedField",
     "Page",
     "PolicyCreate",
     "PolicyResponse",

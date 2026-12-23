@@ -37,9 +37,26 @@ class DocumentProcessingStatus(str, PyEnum):
     """Processing state of an uploaded document."""
 
     PENDING = "pending"
+    UPLOADED = "uploaded"
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class DocumentType(str, PyEnum):
+    """Classification assigned to an uploaded document.
+
+    Values are stored as plain strings in ``documents.document_type`` so that
+    the classification rules can evolve without a schema/CHECK change.
+    """
+
+    INSURANCE_POLICY = "insurance_policy"
+    CLAIM_FORM = "claim_form"
+    HOSPITAL_BILL = "hospital_bill"
+    MEDICAL_REPORT = "medical_report"
+    IDENTITY_DOCUMENT = "identity_document"
+    DISCHARGE_SUMMARY = "discharge_summary"
+    OTHER = "other"
 
 
 class AgentExecutionStatus(str, PyEnum):

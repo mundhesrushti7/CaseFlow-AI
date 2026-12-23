@@ -14,26 +14,11 @@ from app.schemas import (
     ClaimHistoryResponse,
     ClaimSnapshotResponse,
     CostRecordResponse,
-    DocumentResponse,
     Page,
 )
 from app.services import claim_service
 
 router = APIRouter(prefix="/claims", tags=["claim records"])
-
-
-@router.get("/{claim_id}/documents", response_model=Page[DocumentResponse])
-async def list_claim_documents(
-    claim_id: uuid.UUID,
-    pagination: LimitOffset,
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    """List documents attached to a claim."""
-    limit, offset = pagination
-    items, total = await claim_service.list_claim_documents(
-        session, claim_id, limit=limit, offset=offset
-    )
-    return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 @router.get("/{claim_id}/history", response_model=Page[ClaimHistoryResponse])

@@ -31,3 +31,15 @@ class BadRequestError(AppError):
     """A request is semantically invalid (e.g. inconsistent references)."""
 
     status_code = 400
+
+
+class UnsupportedMediaTypeError(AppError):
+    """An uploaded file's type/extension/content is not accepted."""
+
+    status_code = 415
+
+
+class PayloadTooLargeError(AppError):
+    """An uploaded file exceeds the configured size limit."""
+
+    status_code = 413

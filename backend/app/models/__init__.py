@@ -18,6 +18,7 @@ from app.models.enums import (
     ApprovalDecision,
     ClaimStatus,
     DocumentProcessingStatus,
+    DocumentType,
     PolicyStatus,
 )
 from app.models.policy import Policy
@@ -36,6 +37,7 @@ __all__ = [
     "Customer",
     "Document",
     "DocumentProcessingStatus",
+    "DocumentType",
     "Policy",
     "PolicyStatus",
 ]

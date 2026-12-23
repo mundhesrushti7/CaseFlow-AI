@@ -1,17 +1,27 @@
-"""Document model (metadata only - file uploads arrive in Level 3)."""
+"""Document model: metadata plus text-extraction/classification results.
+
+A ``Document`` is a file (PDF or image) attached to a claim. Uploaded files are
+stored on disk under a generated name; this table keeps the metadata plus the
+output of the Level 3 processing pipeline (extracted text, structured fields,
+classification and OCR usage).
+"""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     Enum as SAEnum,
+    Float,
     ForeignKey,
+    JSON,
     String,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -32,8 +42,10 @@ class Document(UUIDPrimaryKeyMixin, Base):
         nullable=False,
         index=True,
     )
+    # Original (client-supplied) filename, sanitised to its basename only.
     file_name: Mapped[str] = mapped_column(String(255), nullable=False)
     file_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Storage path relative to the upload directory (never an absolute path).
     file_path: Mapped[str] = mapped_column(String(500), nullable=False)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     document_type: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -46,11 +58,28 @@ class Document(UUIDPrimaryKeyMixin, Base):
             values_callable=enum_values,
         ),
         nullable=False,
-        default=DocumentProcessingStatus.PENDING,
+        default=DocumentProcessingStatus.UPLOADED,
     )
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+
+    # --- Level 3 processing results ---------------------------------------
+    # Full extracted text (all pages concatenated, page-separated).
+    extracted_text: Mapped[str | None] = mapped_column(Text)
+    # Page-wise extracted text: ``[{"page": 1, "text": "..."}]``.
+    extracted_pages: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # Structured field extraction result.
+    extracted_fields: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Classification confidence (0.0 - 1.0).
+    classification_confidence: Mapped[float | None] = mapped_column(Float)
+    # Classification details: matched keywords and explanation.
+    classification_details: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Whether Tesseract OCR was used for this document.
+    ocr_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Human-readable error retained when processing fails.
+    processing_error: Mapped[str | None] = mapped_column(Text)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     claim: Mapped[Claim] = relationship(back_populates="documents")
 

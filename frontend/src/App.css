@@ -36,6 +36,111 @@ h1 {
   margin: 0;
 }
 
+.notice {
+  color: #15803d;
+  margin: 0.5rem 0 0;
+}
+
+.upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.upload-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  color: #475569;
+}
+
+.upload-form select,
+.upload-form input[type="file"] {
+  padding: 0.4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+.upload-form button {
+  align-self: flex-start;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.upload-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.doc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.doc-list li {
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-link {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #2563eb;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.doc-meta,
+.missing {
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+.fields {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.fields th {
+  text-align: left;
+  width: 40%;
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  vertical-align: top;
+  color: #475569;
+}
+
+.fields td {
+  padding: 0.25rem 0;
+}
+
+.extracted-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #f1f5f9;
+  border-radius: 8px;
+  padding: 0.75rem;
+  font-size: 0.85rem;
+  max-height: 320px;
+  overflow: auto;
+}
+
 .hint {
   margin-top: 1rem;
   font-size: 0.85rem;
@@ -61,6 +166,24 @@ code {
 
   code {
     background: #334155;
+  }
+
+  .upload-form select,
+  .upload-form input[type="file"] {
+    border-color: #475569;
+  }
+
+  .upload-form label,
+  .fields th {
+    color: #cbd5e1;
+  }
+
+  .extracted-text {
+    background: #0f172a;
+  }
+
+  .notice {
+    color: #86efac;
   }
 
   .error {

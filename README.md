@@ -10,9 +10,14 @@ This repository currently contains:
 - **Level 2 - Database & Claim Management**: the insurance domain data model
   (customers, policies, claims and their related records), async CRUD REST APIs,
   Alembic migrations and a synthetic seed script.
+- **Level 3 - Document Processing & Text Extraction**: secure document upload,
+  PDF text extraction (PyMuPDF), image OCR (Tesseract), a PDF OCR fallback for
+  scanned files, rule-based document classification and structured field
+  extraction, persisted on the `documents` table with a minimal upload/view UI.
 
-No AI agents, OCR, document processing, RAG or LangGraph orchestration are
-implemented yet; those belong to later levels.
+No AI agents, LLM-based extraction, RAG or LangGraph orchestration are
+implemented yet; those belong to later levels. Level 3 classification and field
+extraction are deliberately **rule/keyword based, not LLM based**.
 
 ## Architecture
 
@@ -31,10 +36,14 @@ CaseFlow-AI/
 │   │   ├── models/          # SQLAlchemy 2.x ORM models
 │   │   ├── schemas/         # Pydantic v2 request/response schemas
 │   │   ├── services/        # Business logic / CRUD services
+│   │   │   └── documents/   # Level 3: validation, storage, pdf, ocr,
+│   │   │                    #          classification, field extraction,
+│   │   │                    #          processing orchestration
 │   │   └── agents/          # AI agents / LangGraph (later levels)
 │   ├── alembic/             # Migration environment + versions
 │   ├── scripts/             # Utility scripts (seed_data.py)
 │   ├── tests/               # Pytest suite (SQLite-backed)
+│   ├── uploads/             # Local uploaded documents (git-ignored, runtime)
 │   ├── alembic.ini
 │   ├── requirements.txt
 │   └── pytest.ini
@@ -71,6 +80,15 @@ Key variables (see [.env.example](.env.example) for the full list):
 | `DATABASE_URL`   | SQLAlchemy async URL used by the backend             | `postgresql+asyncpg://...`         |
 | `PROJECT_NAME`   | Service name returned by `/health`                   | `CaseFlow AI`                      |
 | `CORS_ORIGINS`   | Comma-separated allowed origins for the frontend     | `http://localhost:5173,...`        |
+| `UPLOAD_DIR`     | Local directory for uploaded documents (git-ignored) | `uploads`                          |
+| `MAX_UPLOAD_SIZE_MB` | Maximum accepted upload size in MB               | `10`                               |
+| `ALLOWED_UPLOAD_EXTENSIONS` | Allowed file extensions (comma-separated)  | `.pdf,.png,.jpg,.jpeg`             |
+| `TESSERACT_CMD`  | Absolute path to the Tesseract executable (blank = PATH) | _(empty)_                      |
+| `OCR_LANGUAGE`   | Tesseract language(s)                                | `eng`                              |
+| `OCR_TIMEOUT_SECONDS` | Timeout per OCR call (resource guard)           | `120`                              |
+| `PDF_MAX_PAGES`  | Max PDF pages processed per document                 | `50`                               |
+| `PDF_MIN_TEXT_CHARS` | Below this, a PDF is treated as scanned (OCR)    | `40`                               |
+| `PDF_RENDER_DPI` | DPI used to rasterise PDF pages for OCR              | `200`                              |
 
 > Never commit the real `.env` file - it is git-ignored. Only `.env.example` is
 > tracked. The frontend uses `frontend/.env.example` (`VITE_API_BASE_URL`).
@@ -112,7 +130,12 @@ npm run dev
 ```
 
 Open http://localhost:5173. The page calls the backend `/health` endpoint and
-displays its status.
+displays its status. It also provides a minimal Level 3 document area: pick a
+claim, upload a PDF/image (real `multipart/form-data` to
+`/api/v1/claims/{id}/documents/upload`), list the claim's documents, and view a
+document's classification, structured fields and extracted text (all from the
+live API - no hardcoded sample data). The full UI/UX redesign is planned for
+Level 11.
 
 ## Database (Level 2)
 
@@ -128,7 +151,7 @@ and all timestamps are timezone-aware UTC values.
 | `customers`        | Policyholders                                            | has many `policies`, `claims`                  |
 | `policies`         | Insurance policies (`Numeric` coverage/premium)          | belongs to `customers`; has many `claims`      |
 | `claims`           | Claims filed against a policy                            | belongs to `customers` + `policies`            |
-| `documents`        | File metadata for a claim (uploads arrive in Level 3)    | belongs to `claims`                            |
+| `documents`        | Uploaded files + extraction/classification results         | belongs to `claims`                            |
 | `claim_history`    | Audit trail of claim status transitions                  | belongs to `claims`                            |
 | `agent_executions` | One run of an AI agent against a claim (used later)      | belongs to `claims`                            |
 | `claim_events`     | Structured timeline events (`JSON` payload)              | belongs to `claims`                            |
@@ -163,6 +186,19 @@ Claim statuses: `submitted`, `processing`, `under_review`,
 - Status columns are string-backed enums (`native_enum=False`), so the schema is
   portable across PostgreSQL and SQLite.
 
+**Document columns (Level 3)**
+
+The `documents` table stores file metadata (`file_name` - sanitised original
+name, `file_path` - relative storage path, `file_type`, `file_size`,
+`document_type`, `processing_status`, `uploaded_at`) plus pipeline output:
+`extracted_text` (Text), `extracted_pages` (JSON page-wise text),
+`extracted_fields` (JSON structured fields), `classification_confidence`
+(Float), `classification_details` (JSON keywords + explanation), `ocr_used`
+(Boolean), `processing_error` (Text) and `processed_at`. Structured data uses
+JSON columns; the original filename is kept separate from the generated storage
+path. The Level 3 columns are added by migration `912f292cfd87`; all Level 2
+migrations and data remain intact.
+
 ### Migrations (Alembic)
 
 Alembic is configured for the async engine and reads the database URL from the
@@ -191,6 +227,129 @@ python scripts/seed_data.py
 
 Sample set: 5 customers, 6 policies, 12 claims (spread across all statuses)
 with related history and events.
+
+## Document processing (Level 3)
+
+Level 3 adds secure document handling to a claim. Uploaded files are treated as
+**untrusted input**: they are validated, stored under a generated name and never
+executed.
+
+### Processing pipeline
+
+```
+Upload -> Validate -> Store -> Extract text -> OCR if needed -> Classify
+       -> Extract fields -> Save results
+```
+
+Each step is a separate module under
+`backend/app/services/documents/`, orchestrated by `document_service.py`
+(DB + pipeline) and `processor.py` (in-memory extraction). Route handlers stay
+thin.
+
+| Module              | Responsibility                                             |
+| ------------------- | ---------------------------------------------------------- |
+| `validation.py`     | Extension + magic-byte checks, size limit, filename sanitising |
+| `storage.py`        | Safe on-disk storage, path-traversal prevention, cleanup   |
+| `pdf_extractor.py`  | Per-page PDF text extraction (PyMuPDF)                     |
+| `image_ocr.py`      | Pillow preprocessing + Tesseract OCR for images            |
+| `pdf_ocr.py`        | PDF OCR fallback for scanned pages                         |
+| `classification.py` | Rule/keyword-based document type + confidence              |
+| `field_extraction.py` | Regex-based structured field extraction                  |
+| `processor.py`      | Extraction orchestration + status/error handling           |
+| `document_service.py` | DB persistence, ownership checks, reprocessing           |
+
+### Supported formats
+
+| Format     | Handling                                             |
+| ---------- | ---------------------------------------------------- |
+| `.pdf`     | Native text extraction; OCR fallback when scanned    |
+| `.png`     | OCR (Tesseract)                                      |
+| `.jpg`/`.jpeg` | OCR (Tesseract)                                  |
+
+The extension **and** the leading magic bytes are validated, so the client's
+declared MIME type is never trusted. Unsupported/corrupt files are rejected with
+**415**; oversized files with **413**; empty files with **400**.
+
+### Upload configuration
+
+- `UPLOAD_DIR` (default `uploads`) - root for stored files. Files are written to
+  `<UPLOAD_DIR>/claims/<claim_id>/<uuid>.<ext>`; the client filename is only
+  kept as display metadata (`file_name`), never used as a path.
+- `MAX_UPLOAD_SIZE_MB` (default `10`) - enforced while reading the upload, so an
+  oversized body is rejected without being fully buffered.
+- `ALLOWED_UPLOAD_EXTENSIONS` (default `.pdf,.png,.jpg,.jpeg`).
+- Unique generated filenames mean existing files are never overwritten; partial
+  writes (`*.part`) are cleaned up on failure, and failed processing deletes the
+  stored file so no orphan is left behind.
+
+Uploaded files are **git-ignored** (`uploads/` in `.gitignore`).
+
+### Installing Tesseract (Windows)
+
+Image OCR and the PDF OCR fallback require the Tesseract executable:
+
+1. Download the installer from the
+   [UB-Mannheim build](https://github.com/UB-Mannheim/tesseract/wiki)
+   (e.g. `tesseract-ocr-w64-setup-*.exe`).
+2. Install it (default path: `C:\Program Files\Tesseract-OCR`).
+3. Either add that folder to `PATH`, or set it explicitly in `.env`:
+
+   ```env
+   TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
+   ```
+
+4. Verify: `tesseract --version`.
+
+If Tesseract is unavailable, OCR requests fail **explicitly** (the document is
+marked `failed` with an error message) - the pipeline never reports a silent
+success. On Linux/macOS install `tesseract-ocr` via your package manager.
+
+### PDF text extraction
+
+`pdf_extractor.py` opens the PDF with PyMuPDF and calls `get_text("text")` for
+each page, preserving page boundaries. It handles corrupted files, invalid
+documents and password-protected PDFs gracefully by raising a
+`TextExtractionError`. Per-page output is stored as
+`[{"page": 1, "text": "..."}, ...]`. OCR is **not** run on PDFs that already
+contain readable text.
+
+### OCR fallback
+
+A PDF is treated as *scanned* when its total extractable text is below
+`PDF_MIN_TEXT_CHARS`. In that case pages are rasterised to images at
+`PDF_RENDER_DPI` and passed to Tesseract; results are merged back preserving page
+numbers. `PDF_MAX_PAGES` and `OCR_TIMEOUT_SECONDS` bound resource usage, and all
+temporary images are deleted after processing. The `ocr_used` flag records
+whether OCR contributed to the result.
+
+### Classification approach
+
+`classification.py` uses transparent keyword/rule scoring (no LLM). Supported
+types: `insurance_policy`, `claim_form`, `hospital_bill`, `medical_report`,
+`identity_document`, `discharge_summary`, and `other` (unknown). Each keyword
+has a weight; the highest-scoring type wins. The result includes the document
+type, a confidence score (blended keyword strength + dominance), the matched
+keywords and a human-readable explanation. Documents below the minimum score
+are reported as `other` with confidence `0.0`.
+
+### Structured field extraction
+
+`field_extraction.py` applies understandable regular expressions to the
+extracted text to locate: customer name, policy number, claim number, document
+date, hospital name, bill number, total amount, patient name and doctor name.
+Missing fields are returned as `null` - values are never invented, and arbitrary
+numbers are not mis-read as policy/claim numbers (label-anchored patterns are
+required). Each found field records the page it came from. The API response
+splits results into `found_fields` and `missing_fields` so unavailable values are
+unambiguous. This level makes **no** coverage/approval decisions.
+
+### Processing statuses
+
+`documents.processing_status` is one of `uploaded`, `processing`, `completed`,
+`failed`. A document is only marked `completed` when extraction, classification
+and field extraction all succeed; otherwise it is `failed` and the
+`processing_error` column retains a safe, human-readable message (raw file
+contents are never logged).
 
 ## API endpoints (prefix `/api/v1`)
 
@@ -225,8 +384,25 @@ list additionally supports `?include_deleted=true` to include archived
 | `GET`    | `/api/v1/claims/{id}/snapshots`        | List the claim's snapshots           |
 | `GET`    | `/api/v1/claims/{id}/cost-records`     | List the claim's agent cost records  |
 
-Errors use a consistent shape: `{"detail": "..."}` (404 not found, 409 conflict,
-400 invalid reference, 422 validation).
+Document endpoints (Level 3):
+
+| Method   | Path                                        | Description                                |
+| -------- | ------------------------------------------- | ------------------------------------------ |
+| `POST`   | `/api/v1/claims/{claim_id}/documents/upload`| Upload a PDF/image against a claim (201)   |
+| `GET`    | `/api/v1/claims/{claim_id}/documents`       | List the claim's documents (paginated)     |
+| `GET`    | `/api/v1/documents/{document_id}`           | Get a document's metadata                  |
+| `GET`    | `/api/v1/documents/{document_id}/text`      | Extracted text, page by page               |
+| `GET`    | `/api/v1/documents/{document_id}/extraction`| Classification + structured fields         |
+| `POST`   | `/api/v1/documents/{document_id}/process`   | (Re)run the processing pipeline            |
+| `GET`    | `/api/v1/documents/{document_id}/download`  | Download the stored file                   |
+
+Responses never expose the server filesystem path; `download` streams the file
+with the sanitised original filename. Reprocessing a document that is currently
+`processing` returns **409** to avoid inconsistent results.
+
+Errors use a consistent shape: `{"detail": "..."}` (400 invalid reference/empty
+file, 404 not found, 409 conflict, 413 too large, 415 unsupported media type,
+422 validation).
 
 ## Testing
 
@@ -243,6 +419,22 @@ relationship validation, pagination, invalid/missing IDs, API response shapes,
 soft-deletion/archival of claims, and audit-record preservation (dependent
 records cannot be removed by deleting a claim).
 
+Level 3 document tests live in `backend/tests/test_documents.py` and use
+**synthetic** documents generated at runtime (they never touch real files or the
+development database). They cover uploads (valid PDF/image, unsupported types,
+oversized, empty, missing/archived claim), corrupted PDFs, PDF text extraction,
+classification and field extraction (including missing fields), unsafe
+filename/path handling, DB persistence and retrieval, and processing
+success/failure. Image-OCR and scanned-PDF-OCR integration tests run only when
+the Tesseract executable is available and are **skipped** otherwise (they never
+report a silent success):
+
+```bash
+cd backend
+python -m pytest tests/test_documents.py -v      # Level 3 only
+python -m pytest -v                              # full regression (Level 1+2+3)
+```
+
 Frontend type-check + production build:
 
 ```bash
@@ -252,6 +444,8 @@ npm run build
 
 ## What's next (later levels)
 
-Document uploads + OCR (Level 3), then RAG, AI agents and LangGraph
-orchestration under `backend/app/services/` and `backend/app/agents/`.
+LLM-based extraction and classification (Level 4), then RAG, AI agents and
+LangGraph orchestration under `backend/app/services/` and `backend/app/agents/`.
+The Level 3 document pipeline (`documents/` services) is the seam those levels
+extend.
 
